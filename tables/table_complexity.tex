@@ -1,0 +1,19 @@
+\begin{table}[t]
+\centering
+\caption{Empirical scaling exponents ($n \ge 2^{14}$), $R^2$ fits, and normalized operation counts at $n = 2^{20}$ (\texttt{uint64\_t} Uniform).}
+\label{tab:complexity}
+\small
+\resizebox{\columnwidth}{!}{\begin{tabular}{lcccccc}
+\toprule
+Algorithm & $\hat{\alpha}$ (Power) & $R^2_{\text{pow}}$ & $C / (n\log_2 n)$ & $M / (n\log_2 n)$ & Aux Space \\
+\midrule
+Textbook Quicksort & 1.076 & 0.9999 & 1.123 & 0.825 & 0 B \\
+Textbook Mergesort & 1.085 & 0.9996 & 1.024 & 1.478 & 4.0 MiB \\
+\texttt{std::stable\_sort} & 1.071 & 0.9975 & 0.991 & 1.161 & 8.0 MiB \\
+\texttt{std::sort} & 1.066 & 0.9999 & 1.206 & 0.833 & 0 B \\
+Dual-Pivot Quicksort & 1.075 & 0.9998 & 1.143 & 1.220 & 0 B \\
+BlockQuicksort ($B{=}128$) & 1.033 & 0.9993 & 1.156 & 0.743 & 512 B \\
+LSD Radix Sort (8-bit) & 1.068 & 0.9974 & 0.000 & 0.400 & 8.0 MiB \\
+\bottomrule
+\end{tabular}}
+\end{table}

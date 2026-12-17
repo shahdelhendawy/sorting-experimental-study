@@ -1,0 +1,32 @@
+\begin{table}[t]
+\centering
+\caption{Paired statistical hypothesis tests (\texttt{uint64\_t}): Wilcoxon signed-rank and paired randomization (permutation) $p$-values.}
+\label{tab:stats}
+\scriptsize
+\resizebox{\columnwidth}{!}{\begin{tabular}{llccccc}
+\toprule
+Comparison ($A$ vs. $B$) & Scope & $N$ & Med $A$ (ms) & Med $B$ (ms) & Wilcoxon $p$ & Perm. $p$ \\
+\midrule
+BlockQuicksort ($B{=}128$) vs. \texttt{std::sort} & uniform & 9 & 80.48 & 114.43 & 0.0039 & 0.0039 \\
+BlockQuicksort ($B{=}128$) vs. \texttt{std::sort} & real\_dict & 9 & 88.95 & 121.78 & 0.0039 & 0.0039 \\
+BlockQuicksort ($B{=}128$) vs. \texttt{std::sort} & ALL\_7\_DISTS & 63 & 49.81 & 55.13 & 0.0009 & 0.0002 \\
+BlockQuicksort ($B{=}128$) vs. Textbook Quicksort & uniform & 9 & 80.48 & 120.79 & 0.0039 & 0.0039 \\
+BlockQuicksort ($B{=}128$) vs. Textbook Quicksort & real\_dict & 9 & 88.95 & 136.06 & 0.0039 & 0.0039 \\
+BlockQuicksort ($B{=}128$) vs. Textbook Quicksort & ALL\_7\_DISTS & 63 & 49.81 & 63.89 & 3.88e-06 & 5.00e-05 \\
+BlockQuicksort ($B{=}128$) vs. Dual-Pivot Quicksort & uniform & 9 & 80.48 & 137.87 & 0.0039 & 0.0039 \\
+BlockQuicksort ($B{=}128$) vs. Dual-Pivot Quicksort & real\_dict & 9 & 88.95 & 148.22 & 0.0039 & 0.0039 \\
+BlockQuicksort ($B{=}128$) vs. Dual-Pivot Quicksort & ALL\_7\_DISTS & 63 & 49.81 & 55.13 & 0.0011 & 0.0002 \\
+Dual-Pivot Quicksort vs. \texttt{std::sort} & uniform & 9 & 137.87 & 114.43 & 0.0039 & 0.0039 \\
+Dual-Pivot Quicksort vs. \texttt{std::sort} & real\_dict & 9 & 148.22 & 121.78 & 0.0039 & 0.0039 \\
+Dual-Pivot Quicksort vs. \texttt{std::sort} & ALL\_7\_DISTS & 63 & 55.13 & 55.13 & 0.0250 & 0.6462 \\
+LSD Radix Sort (8-bit) vs. BlockQuicksort ($B{=}128$) & uniform & 9 & 40.99 & 80.48 & 0.0039 & 0.0039 \\
+LSD Radix Sort (8-bit) vs. BlockQuicksort ($B{=}128$) & real\_dict & 9 & 35.74 & 88.95 & 0.0039 & 0.0039 \\
+LSD Radix Sort (8-bit) vs. BlockQuicksort ($B{=}128$) & ALL\_7\_DISTS & 63 & 40.99 & 49.81 & 0.0004 & 0.0001 \\
+LSD Radix Sort (8-bit) vs. \texttt{std::sort} & uniform & 9 & 40.99 & 114.43 & 0.0039 & 0.0039 \\
+LSD Radix Sort (8-bit) vs. \texttt{std::sort} & real\_dict & 9 & 35.74 & 121.78 & 0.0039 & 0.0039 \\
+LSD Radix Sort (8-bit) vs. \texttt{std::sort} & ALL\_7\_DISTS & 63 & 40.99 & 55.13 & 0.0002 & 5.00e-05 \\
+block\_qs\_branchless vs. block\_qs\_branching & ablation\_B128\_n4194304 & 9 & 347.56 & 628.32 & 0.0039 & 0.0039 \\
+Parallel BlockQuicksort vs. \texttt{\_\_gnu\_parallel::sort} & parallel\_4t\_uniform\_n8388608 & 7 & 340.40 & 392.72 & 0.0469 & 0.0469 \\
+\bottomrule
+\end{tabular}}
+\end{table}

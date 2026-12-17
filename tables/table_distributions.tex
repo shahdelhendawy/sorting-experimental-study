@@ -1,0 +1,19 @@
+\begin{table}[t]
+\centering
+\caption{Median runtime in milliseconds (IQR in parentheses) across 7 input distributions for $n = 2^{20} = 1{,}048{,}576$ \texttt{uint64\_t} keys (9 paired repetitions). Best per distribution in \textbf{bold}.}
+\label{tab:distributions}
+\scriptsize
+\resizebox{\columnwidth}{!}{\begin{tabular}{lccccccc}
+\toprule
+Algorithm & Uniform & Nearly Sorted & Reverse & Organ-Pipe & Few Unique & Zipfian & Real Dict \\
+\midrule
+Textbook Quicksort & 120.8 (1.3) & 23.8 (0.2) & 21.1 (0.7) & 150.8 (4.7) & 49.3 (0.8) & 63.9 (1.2) & 136.1 (15.1) \\
+Textbook Mergesort & 133.3 (0.6) & 31.1 (0.2) & 30.9 (0.7) & \textbf{19.2 (0.8)} & 69.4 (1.4) & 84.7 (1.4) & 143.4 (1.3) \\
+\texttt{std::stable\_sort} & 153.6 (0.6) & 48.1 (2.2) & 45.4 (2.6) & 43.1 (0.3) & 82.0 (1.3) & 96.7 (2.5) & 162.1 (6.3) \\
+\texttt{std::sort} & 114.4 (3.4) & \textbf{22.0 (1.0)} & \textbf{14.0 (0.2)} & 148.0 (3.3) & 39.6 (1.1) & 55.1 (1.2) & 121.8 (2.7) \\
+Dual-Pivot Quicksort & 137.9 (2.8) & 42.5 (0.9) & 22.3 (1.5) & 57.1 (0.6) & 32.5 (2.0) & 55.1 (1.7) & 148.2 (2.5) \\
+BlockQuicksort ($B{=}128$) & 80.5 (0.8) & 27.7 (1.5) & 49.8 (1.2) & 62.3 (1.0) & 36.9 (0.7) & 42.2 (1.1) & 89.0 (1.4) \\
+LSD Radix Sort (8-bit) & \textbf{41.0 (0.6)} & 62.7 (0.5) & 64.8 (2.5) & 51.5 (0.6) & \textbf{13.9 (0.3)} & \textbf{15.3 (0.4)} & \textbf{35.7 (0.7)} \\
+\bottomrule
+\end{tabular}}
+\end{table}
