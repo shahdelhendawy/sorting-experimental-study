@@ -1,0 +1,9 @@
+{
+  "source": "/usr/share/dict/american-english",
+  "count": 104334,
+  "shuffle_seed": 42,
+  "u64_encoding": "big-endian first 8 UTF-8 bytes zero-padded (stored little-endian uint64_t)",
+  "u32_encoding": "big-endian first 4 UTF-8 bytes zero-padded (stored little-endian uint32_t)",
+  "unique_u64": 74025,
+  "unique_u32": 16654
+}
