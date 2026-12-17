@@ -1,0 +1,212 @@
+\documentclass[a4paper,UKenglish,cleveref,autoref,thm-restate]{lipics-v2021}
+
+\usepackage{booktabs}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+
+\bibliographystyle{plainurl}
+
+\title{Beyond Asymptotic Comparisons: An Empirical Study of Branch-Avoidance, Cache Hierarchy, and Parallelism in Modern Sorting}
+\titlerunning{Branch-Avoidance, Cache Hierarchy, and Parallelism in Sorting}
+
+\author{Amira Mohamed Ibrahim}{Team Pika, Algorithms Course Research Project}{}{}{}
+\author{Eman Abdalrahman Alhemidy}{Team Pika, Algorithms Course Research Project}{}{}{}
+\author{Shahd Alhindawy Azb}{Team Pika, Algorithms Course Research Project}{}{}{}
+\author{Hagar Mahmoud Ahmed}{Team Pika, Algorithms Course Research Project}{}{}{}
+
+\authorrunning{Team Pika: A. M. Ibrahim, E. A. Alhemidy, S. A. Azb, and H. M. Ahmed}
+\Copyright{Team Pika (Amira Mohamed Ibrahim, Eman Abdalrahman Alhemidy, Shahd Alhindawy Azb, Hagar Mahmoud Ahmed)}
+
+\ccsdesc[500]{Theory of computation~Sorting and searching}
+\ccsdesc[300]{Mathematics of computing~Mathematical software performance}
+
+\keywords{Sorting algorithms, BlockQuicksort, Dual-Pivot Quicksort, Radix Sort, branch misprediction, cache hierarchy, OpenMP, experimental algorithmics}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Classical sorting complexity measures asymptotic element comparisons, yet modern superscalar processors can also be strongly affected by branch-prediction behavior and memory-hierarchy latency. In this study, Team Pika presents a controlled empirical evaluation of seven sequential and two parallel sorting algorithms implemented in C++20 and compiled with GCC~15.2.0 (\texttt{-O3 -march=native -fopenmp}) on an Intel Core i7-6600U (32~KiB L1d, 256~KiB L2, 4~MiB L3). We compare textbook Hoare Quicksort and Mergesort, GCC \texttt{std::sort} and \texttt{std::stable\_sort}, Yaroslavskiy's Dual-Pivot Quicksort, Edelkamp and Wei\ss's branch-avoiding BlockQuicksort, and a single-prepass 8-bit LSD Radix Sort across input scales ($n = 2^{10}$ to $2^{23}$), 32-bit and 64-bit integer keys, and seven distributions including real English dictionary prefixes. At $n = 2^{20}$ (\texttt{uint64\_t} Uniform), BlockQuicksort ($B{=}128$) achieves a median runtime of 80.48~ms compared to 114.43~ms for \texttt{std::sort} (1.42$\times$ speedup, Wilcoxon $p = 0.0039$) and 120.79~ms for textbook Quicksort (1.50$\times$ speedup), despite performing 1.156\,$n\log_2 n$ comparisons. A controlled ablation isolating branchless offset buffering confirms a 1.81$\times$ speedup over an otherwise identical branching block partition ($p = 0.0039$). LSD Radix Sort reaches 40.99~ms (64-bit) and 17.70~ms (32-bit) at $n = 2^{20}$.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+
+Sorting remains one of the most heavily executed primitives in systems software, database query engines, and scientific computing. Under the classical comparison-tree model, any comparison-based sorting algorithm requires $\Omega(n \log n)$ comparisons in the worst and average cases~\cite{hoare1962quicksort,sedgewick1978implementing}. However, on deeply pipelined, out-of-order, cache-hierarchical x86-64 processors, wall-clock execution time often diverges sharply from raw comparison counts~\cite{lamarca1999influence,kaligosi2006branch}. Potential contributors include (i) \emph{branch-prediction penalties} from data-dependent conditional branches in Quicksort's partitioning loop and (ii) \emph{cache hierarchy effects} as working sets exceed L1d (32~KiB), L2 (256~KiB), and last-level L3 cache (4~MiB). The present study measures runtimes and controlled algorithmic ablations, but does not collect direct hardware branch-miss or cache-miss counters; such mechanisms are therefore interpreted cautiously.
+
+\textbf{Research Question.} We investigate the following central question:
+\emph{To what extent do branch-avoiding block partitioning (BlockQuicksort) and multi-pivot partitioning (Dual-Pivot Quicksort) improve empirical runtime over classical Hoare Quicksort, GCC's production \texttt{std::sort} (Introsort), and single-prepass 8-bit LSD Radix Sort across input scales ($2^{10}$ to $2^{23}$), key widths (32-bit vs.\ 64-bit), seven input distributions (synthetic and real-world dictionary keys), and OpenMP thread counts—and how do exact operation counts and CPU cache boundaries explain divergences from asymptotic comparison-count theory?}
+
+\textbf{Research Hypotheses.} Before running experiments, we formulated three falsifiable hypotheses:
+\begin{itemize}
+  \item \textbf{H1 (Branch Avoidance):} Decoupling comparisons from swaps using L1-resident offset buffers in BlockQuicksort yields statistically significant speedups over both \texttt{std::sort} and an otherwise identical branching block partition, even if total comparison counts increase slightly.
+  \item \textbf{H2 (Cache Resonance):} Tuning BlockQuicksort's buffer size $B$ exhibits a non-monotonic optimum where buffers reside cleanly in L1d without excessive loop overhead, and normalized runtime $\text{ns}/(n \log_2 n)$ inflects across L1d, L2, and L3 boundaries.
+  \item \textbf{H3 (Linear Radix Scaling):} Single-prepass 8-bit LSD Radix Sort exhibits sub-$n\log n$ empirical scaling and exploits uniform-byte skipping on skewed or low-cardinality keys, trading $O(n)$ auxiliary memory for superior throughput on fixed-width integers.
+\end{itemize}
+
+\textbf{Contributions.} Team Pika makes the following contributions:
+\begin{enumerate}
+  \item A modular, warning-free C++20 sorting benchmark framework implementing seven sequential and two OpenMP parallel algorithms verified across 135 correctness suites ($\times 9$ algorithms each).
+  \item A paired experimental protocol separating timed execution from exact instrumented operation counting (\texttt{Tracked<T>}), evaluating 14 scales ($2^{10}$--$2^{23}$) and 7 distributions including 104,334 real-world English dictionary prefix keys.
+  \item Controlled ablation studies isolating branchless index recording ($B \in [16, 1024]$) and base-case insertion thresholds ($T \in [1, 64]$), plus non-parametric Wilcoxon signed-rank and exact paired permutation tests.
+\end{enumerate}
+
+\section{Related Work}
+\label{sec:related}
+
+Classical Quicksort engineering began with Hoare's original formulation~\cite{hoare1962quicksort}, refined by Sedgewick~\cite{sedgewick1978implementing} via median-of-three pivot selection and small-subarray insertion sort, and further hardened by Bentley and McIlroy~\cite{bentley1993engineering} and Musser's Introsort~\cite{musser1997introspective}, which bounds worst-case complexity at $O(n \log n)$ via heapsort fallback (the foundation of GCC's \texttt{std::sort}). LaMarca and Ladner~\cite{lamarca1999influence} demonstrated that minimizing L1/L2 cache misses changes practical algorithm rankings relative to RAM-model instruction counts.
+
+Recognizing pipeline stalls, Sanders and Winkel~\cite{sanders2004super} introduced Super Scalar Sample Sort using predicated tree traversal to eliminate unpredictable branches, while Brodal and Moruz~\cite{brodal2005tradeoffs} formalized theoretical tradeoffs between comparisons and branch mispredictions. Kaligosi and Sanders~\cite{kaligosi2006branch} proved empirically and analytically that Quicksort's expected branch mispredictions dominate runtime even with optimal skewed pivots. Yaroslavskiy's Dual-Pivot Quicksort, analyzed rigorously by Wild and Nebel~\cite{wild2012average}, reduced scanned elements per level in Java~7 despite using $1.9\,n\ln n$ comparisons versus $2\,n\ln n$ for classic Quicksort. Edelkamp and Wei\ss~\cite{edelkamp2016blockquicksort,edelkamp2019blockquicksort} resolved Quicksort's branch bottleneck directly with \emph{BlockQuicksort}, buffering partition violation offsets in small blocks before cyclic permutation swaps. On multi-core CPUs, Singler et al.~\cite{singler2007mcstl} developed MCSTL (integrated into GCC as \texttt{\_\_gnu\_parallel::sort}), while Axtmann et al.~\cite{axtmann2017ips4o,axtmann2022engineering} engineered in-place parallel super scalar samplesort ($\text{IPS}^4\text{o}$).
+
+\textbf{How Our Study Differs.} Prior papers typically evaluate either sequential microbenchmarks on uniform keys or large multi-socket server nodes in isolation. Our study unifies (i) textbook baselines, GCC~15.2.0 library baselines, Dual-Pivot Quicksort, BlockQuicksort, and 8-bit LSD Radix Sort under identical paired instances; (ii) a direct \emph{ablation} comparing branchless versus branching inner loops inside the exact same block-partitioning code; (iii) exact software operation counts paired with Skylake-U L1d/L2/L3 cache-boundary analysis; and (iv) natural-language dictionary prefix workloads alongside synthetic distributions and OpenMP task-parallel scaling.
+
+\section{Algorithms and Implementation}
+\label{sec:algorithms}
+
+All custom algorithms are implemented in header-only C++20 templates (\texttt{include/sorting/}) compiled with \texttt{g++ 15.2.0 -std=c++20 -O3 -march=native -fopenmp}.
+
+\textbf{Textbook Baselines.} \emph{Textbook Quicksort} implements Hoare partitioning with median-of-three pivot selection, tail-call recursion on the larger subproblem, insertion sort below cutoff $T{=}16$, and a $2\lfloor\log_2 n\rfloor+2$ heapsort safety guard. \emph{Textbook Mergesort} uses top-down binary splitting with a preallocated $n/2+1$ scratch buffer, an already-sorted skip check (\texttt{!comp(*mid, *(mid-1))}), and insertion sort below $T{=}16$.
+
+\textbf{Library Baselines.} We evaluate GCC~15.2.0 \texttt{libstdc++} \texttt{std::sort} (Introsort) and \texttt{std::stable\_sort} (adaptive bottom-up merge sort) as credible production baselines, plus \texttt{\_\_gnu\_parallel::sort} (MCSTL~\cite{singler2007mcstl}) for multi-core comparisons.
+
+\textbf{BlockQuicksort.} Following Edelkamp and Wei\ss~\cite{edelkamp2016blockquicksort,edelkamp2019blockquicksort}, our implementation selects a pivot using Tukey's ninther for $n \ge 128$ (median-of-three otherwise) and partitions in blocks of $B$ elements using two stack-allocated \texttt{uint16\_t} index buffers (\texttt{offsets\_l[B]}, \texttt{offsets\_r[B]}). In branchless mode, each inner loop unconditionally records offset $j$ and increments the counter via arithmetic conversion \texttt{num\_l += !comp(l[j], pivot)}—compiling on x86-64 to branchless \texttt{cmp/setcc/add} instructions. Matched pairs $\min(\text{num\_l}, \text{num\_r})$ are exchanged via a cyclic permutation requiring $2m+1$ moves instead of $3m$ moves for $m$ swaps. Remaining slices of size $\le 2B$ finish via Hoare cleanup, and subarrays $\le T{=}24$ use insertion sort.
+
+\textbf{Dual-Pivot Quicksort.} Following Yaroslavskiy and Wild--Nebel~\cite{wild2012average}, two pivots $p_1 \le p_2$ are chosen from the 2nd and 4th sorted quintiles of five evenly spaced samples. When $p_1 < p_2$, elements are partitioned into three regions ($<p_1$, $[p_1, p_2]$, $>p_2$); when $p_1 = p_2$, a 3-way Dutch National Flag pass isolates equal keys to prevent quadratic behavior on few-unique inputs.
+
+\textbf{Single-Prepass 8-bit LSD Radix Sort.} For fixed-width unsigned integers (\texttt{uint32\_t}, \texttt{uint64\_t}), we compute all 4 or 8 byte histograms in a \emph{single sequential pass} over the input, then execute counting-sort scatter passes only for byte positions where not all keys share the same byte value (\texttt{c[b] != n}), ping-ponging with a single $O(n)$ buffer.
+
+\textbf{Parallel BlockQuicksort.} Our OpenMP variant decomposes top-level BlockQuicksort partitions into \texttt{\#pragma omp task} units while $n > \max(16384, n/(16p))$, falling back to sequential BlockQuicksort below the threshold.
+
+\section{Theoretical Complexity Analysis}
+\label{sec:theory}
+
+In the comparison model, any deterministic or randomized comparison sort requires at least $\log_2(n!) = n\log_2 n - 1.443n + O(\log n)$ comparisons on average. Classic Hoare Quicksort uses $2n\ln n \approx 1.386\,n\log_2 n$ comparisons, whereas median-of-three reduces expected comparisons to $\frac{12}{7} n \ln n \approx 1.188\,n\log_2 n$~\cite{sedgewick1978implementing}. Yaroslavskiy's Dual-Pivot Quicksort performs $1.9\,n\ln n \approx 1.317\,n\log_2 n$ comparisons on average, yet reduces expected element scans from $2.0\,n\ln n$ to $1.6\,n\ln n$~\cite{wild2012average}.
+
+In the branch-misprediction model~\cite{kaligosi2006branch,edelkamp2019blockquicksort}, standard Hoare partitioning incurs $\approx 0.35$--$0.50\,n\log_2 n$ mispredicted branches; at $\approx 16$ cycles per Skylake pipeline flush, branch stalls add $5$--$8$ cycles per comparison, often exceeding the comparison ALU cost itself. BlockQuicksort reduces conditional branches inside the scan loop to \emph{zero}, leaving only $O((n/B)\log n)$ highly predictable block-refill checks. Meanwhile, 8-bit LSD Radix Sort performs $d = w/8$ passes ($d \le 4$ or $8$) in $O(d(n + 256))$ time and $O(n)$ space, bypassing the $\Omega(n\log n)$ comparison bound entirely.
+
+\section{Experimental Methodology}
+\label{sec:methodology}
+
+\textbf{Hardware and Software.} All experiments ran on an Intel Core i7-6600U (Skylake-U, 2 physical cores, 4 SMT threads, 2.60~GHz base / 3.40~GHz turbo), with 32~KiB 8-way L1d, 256~KiB 4-way L2, and 4~MiB 16-way L3 caches (64~B cache lines), 7.1~GiB RAM, running Ubuntu 26.04.1 LTS and \texttt{g++ 15.2.0} (\texttt{-std=c++20 -O3 -march=native -fopenmp}).
+
+\textbf{Timing Hygiene and Protocol.} Input generation and copying into the working vector occur strictly outside the \texttt{std::chrono::steady\_clock} region. Each configuration executes 1--2 warmup runs followed by 7--9 paired repetitions using identical per-repetition seeds across all algorithms. Software operation counts (\texttt{comparisons}, \texttt{moves}) are measured in a separate non-timed pass via \texttt{Tracked<T>} so timed code carries zero instrumentation overhead.
+
+\textbf{Datasets.} We evaluate 7 distributions across \texttt{uint64\_t} and \texttt{uint32\_t}: (1) \emph{Uniform} PRNG (\texttt{mt19937\_64}); (2) \emph{Nearly Sorted} (1\% random swaps); (3) \emph{Reverse Sorted}; (4) \emph{Organ-Pipe} (ascending to $n/2$, descending thereafter); (5) \emph{Few Unique} (16 distinct keys); (6) \emph{Zipfian} ($\alpha{=}1.2, K{=}10{,}000$); and (7) \emph{Real Dict}, derived deterministically from all 104,334 words in \texttt{/usr/share/dict/american-english} packed big-endian into 64-bit/32-bit prefix keys.
+
+\textbf{Statistical Methods.} We report medians and interquartile ranges (IQR). Paired comparisons use two-sided Wilcoxon signed-rank tests (exact for $m \le 16$, normal approximation with tie/continuity correction otherwise) and exact paired sign-flip randomization tests ($2^9 = 512$ exact permutations per distribution; 20,000 Monte Carlo flips for pooled $N=63$).
+
+\section{Experimental Results}
+\label{sec:results}
+
+\subsection{Scaling and Cache Hierarchy Behavior}
+\label{subsec:scaling}
+
+Figure~\ref{fig:scaling} shows log-log runtime across $n \in [2^{10}, 2^{23}]$, and Table~\ref{tab:complexity} reports power-law fits ($T(n) \propto n^{\hat{\alpha}}$ for $n \ge 2^{14}$) alongside exact operation counts at $n = 2^{20}$. All comparison-based algorithms exhibit empirical scaling exponents $\hat{\alpha} \in [1.02, 1.09]$ with $R^2 > 0.997$, matching $O(n \log n)$ (over $[2^{14}, 2^{23}]$, $\log_2 n$ grows by $1.64\times$, yielding an effective local slope near $1.07$). LSD Radix Sort achieves lower absolute runtime at every scale (reaching 149.3~ms for 32-bit and 392.2~ms for 64-bit keys at $n=2^{23}$), with local slope $\hat{\alpha} \approx 1.07$ driven by DRAM streaming across L3/TLB boundaries.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig1_scaling_loglog.pdf}
+\caption{Log-log runtime scaling from $n=2^{10}$ to $2^{23}$ on Uniform \texttt{uint64\_t} (left) and \texttt{uint32\_t} (right) inputs.}
+\label{fig:scaling}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig2_normalized_cache.pdf}
+\caption{Normalized runtime $\text{ns}/(n\log_2 n)$ across hardware cache capacity boundaries (L1d = 32~KiB, L2 = 256~KiB, L3 = 4~MiB).}
+\label{fig:cache}
+\end{figure}
+
+Figure~\ref{fig:cache} normalizes runtime by $n\log_2 n$ and overlays Skylake-U cache capacities. Inside L1d and L2 ($n \le 2^{15}$), BlockQuicksort maintains a nearly flat plateau, whereas crossing the 4~MiB L3 boundary ($2^{19}$ for \texttt{uint64\_t}, $2^{20}$ for \texttt{uint32\_t}) exposes DRAM bandwidth pressure. Throughout all cache regimes, BlockQuicksort maintains a clear margin below \texttt{std::sort}, Dual-Pivot Quicksort, and Textbook Quicksort.
+
+\input{../tables/table_complexity.tex}
+
+\subsection{Distribution Sensitivity and Real Dictionary Keys}
+\label{subsec:distributions}
+
+Table~\ref{tab:distributions} and Figure~\ref{fig:distributions} summarize performance across all seven distributions at $n = 2^{20}$ (\texttt{uint64\_t}). On Uniform keys, BlockQuicksort ($B{=}128$) completes in 80.5~ms compared to 114.4~ms for \texttt{std::sort} (1.42$\times$ faster) and 120.8~ms for Textbook Quicksort (1.50$\times$ faster). On \emph{Few Unique} (16 distinct values), LSD Radix Sort drops to 13.9~ms because 7 of its 8 byte passes are skipped by the uniform-byte check, while Dual-Pivot Quicksort's Dutch National Flag fallback accelerates to 32.5~ms. On \emph{Nearly Sorted} inputs, \texttt{std::sort} (22.0~ms) leads via tuned low-swap partitioning. On \emph{Real Dict} prefix keys, LSD Radix Sort leads at 35.7~ms, followed by BlockQuicksort at 89.0~ms.
+
+\input{../tables/table_distributions.tex}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig3_distributions.pdf}
+\caption{Median per-element runtime across seven input distributions at $n = 2^{20}$ (\texttt{uint64\_t}).}
+\label{fig:distributions}
+\end{figure}
+
+\subsection{Operation Counts vs.\ Wall-Clock Runtime}
+\label{subsec:ops}
+
+Figure~\ref{fig:ops} juxtaposes exact comparison and move counts against wall-clock runtime at $n = 2^{20}$. BlockQuicksort executes 1.156\,$n\log_2 n$ comparisons—more than Textbook Mergesort (1.024\,$n\log_2 n$) and Textbook Quicksort (1.123\,$n\log_2 n$)—yet finishes dramatically faster than both. Simultaneously, cyclic permutation swaps cut BlockQuicksort's data moves to 0.743\,$n\log_2 n$, the lowest among all comparison sorts.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig5_ops_vs_runtime.pdf}
+\caption{Comparison counts vs.\ wall-clock runtime (left) and normalized element moves (right) at $n = 2^{20}$ (\texttt{uint64\_t} Uniform).}
+\label{fig:ops}
+\end{figure}
+
+\subsection{Ablation Studies and Parallel Scaling}
+\label{subsec:ablations}
+
+Figure~\ref{fig:ablations} presents two controlled ablations. First, varying $B \in [16, 1024]$ at $n = 2^{22}$ confirms Hypothesis H1 and H2: replacing branchless index recording with an \texttt{if} statement inside the identical block-partitioning loop degrades runtime at $B{=}128$ from 347.6~ms to 628.3~ms (1.81$\times$ slowdown, Wilcoxon $p = 0.0039$). Performance peaks near $B = 16$ (300.7~ms), where the two \texttt{uint16\_t} buffers occupy only 64 bytes (one cache line!) inside L1d. Second, insertion-sort cutoff ablation shows a broad plateau for $T \in [16, 48]$, with BlockQuicksort achieving 76.1~ms at $T{=}48$.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig4_ablations.pdf}
+\caption{Ablations: BlockSize $B$ with branchless vs.\ branching partitioning (left) and insertion-sort cutoff $T$ (right).}
+\label{fig:ablations}
+\end{figure}
+
+Figure~\ref{fig:parallel} and Table~\ref{tab:parallel} evaluate OpenMP scaling across 1, 2, and 4 hardware threads at $n = 2^{23}$. On Uniform keys, Parallel BlockQuicksort improves from 685.0~ms (1T) to 340.4~ms (4T, 2.01$\times$ speedup), outperforming \texttt{\_\_gnu\_parallel::sort} at 4T (392.7~ms, $p = 0.0469$).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig6_parallel_scaling.pdf}
+\caption{Strong parallel scaling at $n = 2^{23}$ (\texttt{uint64\_t}) on Uniform (left) and Zipfian (right) inputs.}
+\label{fig:parallel}
+\end{figure}
+
+\input{../tables/table_parallel.tex}
+\input{../tables/table_stats.tex}
+
+\section{Discussion: Theory vs.\ Practice and Concrete Case Studies}
+\label{sec:discussion}
+
+Our measurements highlight why hardware-aware algorithm engineering frequently overturns asymptotic comparison-count rankings (Table~\ref{tab:stats}). We examine four concrete cases where algorithm rankings invert across workloads:
+
+\textbf{Case 1: Uniform 64-bit Keys — Block Partitioning Beats a Lower-Comparison Baseline.} Although Textbook Mergesort performs only 1.024\,$n\log_2 n$ comparisons (fewer than BlockQuicksort's 1.156\,$n\log_2 n$), Mergesort takes 133.3~ms versus BlockQuicksort's 80.5~ms. Our matched branching-vs-branchless ablation shows a 1.81$\times$ speedup for the branchless variant. This supports the expected benefit of buffering branch decisions separately from swaps, although the archived run contains no PMU counts to quantify branch misses directly.
+
+\textbf{Case 2: Unexpected Dual-Pivot Behavior on C++ Integer Keys.} Unlike Java's primitive Dual-Pivot Quicksort, our C++ Dual-Pivot implementation trails \texttt{std::sort} on Uniform \texttt{uint64\_t} (137.9~ms vs.\ 114.4~ms, $0.83\times$), alongside a higher move count ($1.220\,n\log_2 n$ vs.\ $0.743$ for BlockQuicksort). The branch-heavy partition is a plausible contributor, but without hardware PMU traces we cannot attribute the runtime gap specifically to branch misses. Yet on \emph{Few Unique}, Dual-Pivot's 3-way Dutch National Flag partition beats \texttt{std::sort} by $1.22\times$ (32.5~ms vs.\ 39.6~ms).
+
+\textbf{Case 3: Few Unique and Real Dictionary Keys — Adaptive Skip vs.\ Comparison Lower Bounds.} On Few Unique (16 values) and Real Dict keys, 8-bit LSD Radix Sort achieves 13.9~ms and 35.7~ms respectively, beating all comparison sorts. On Few Unique, uniform-byte skipping reduces 8 passes to 1 scatter pass; on Real Dict, 8-byte ASCII prefixes exhibit concentrated zero-padded trailing bytes, letting Radix Sort bypass constant bytes in $O(n)$ sequential passes.
+
+\textbf{Case 4: Organ-Pipe and Nearly Sorted Inputs — Run Exploitation vs.\ Pivot Geometry.} On Organ-Pipe inputs, Textbook Mergesort finishes in 19.2~ms ($7.70\times$ faster than \texttt{std::sort}'s 148.0~ms) because the input consists of two monotonic halves and its sorted-skip check bypasses nearly all merges, while \texttt{std::sort}'s median-of-three suffers skewed splits until Tukey's ninther (BlockQuicksort: 62.3~ms) restores balance. Conversely, on Nearly Sorted inputs, \texttt{std::sort} (22.0~ms) leads via tuned low-swap partitioning.
+
+\section{Limitations and Threats to Validity}
+\label{sec:limitations}
+
+Several constraints bound our conclusions: (1) The archived run does not include direct hardware PMU counter traces (for example, branch-miss or L1-dcache-miss counts). The branchless-vs-branching ablation therefore provides indirect evidence about the branch-avoidance design, not a direct measurement of branch-miss rates; cache effects are interpreted from controlled block-size results and the recorded cache capacities. (2) Our test system is a 2-core/4-thread mobile CPU (4~MiB LLC); scaling beyond 4 threads remains untested, and our task-parallel BlockQuicksort's sequential root partition is consistent with an Amdahl bottleneck ($2.01\times$ self-speedup vs.\ MCSTL's $2.67\times$, despite BlockQuicksort winning in absolute runtime). (3) Benchmarks evaluate 32-bit and 64-bit integer keys; sorting large records with expensive comparators shifts the comparison-vs-move tradeoff. (4) The workspace contains LIPIcs LaTeX source but not the official \texttt{lipics-v2021.cls} class file. The accompanying \texttt{paper.pdf} is a PyCairo-rendered preview generated from the same analysis data; it is not a PDF compiled by the official LIPIcs class. Download the class from Dagstuhl before compiling \texttt{paper.tex} with \texttt{pdflatex} and BibTeX.
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+Returning to our research question: \emph{branch-avoiding block partitioning (BlockQuicksort, $B{=}128$) achieves a statistically significant 1.42$\times$ speedup over GCC \texttt{std::sort} and 1.50$\times$ over textbook Hoare Quicksort on 64-bit Uniform inputs (Wilcoxon $p = 0.0039$, pooled across all 7 distributions $p = 0.0009)$. Meanwhile, Dual-Pivot Quicksort trails \texttt{std::sort} on Uniform keys ($0.83\times$) alongside its higher move count; branch misses were not directly measured. It nevertheless outperforms \texttt{std::sort} on Few Unique ($1.22\times$) and Organ-Pipe ($2.59\times$) workloads.} Controlled ablation supports the role of branchless offset buffering—not reduced comparison count—in BlockQuicksort's advantage ($1.81\times$ speedup over identical branching partitioning, $p=0.0039$), while L1d-resident blocks ($B \in [16, 128]$) optimize cache reuse. When $O(n)$ auxiliary memory is acceptable on fixed-width integer keys, single-prepass 8-bit LSD Radix Sort delivers the fastest overall throughput (41.0~ms for 64-bit and 17.7~ms for 32-bit Uniform keys at $n=2^{20}$).
+
+\bibliography{references}
+
+\appendix
+\section{Author Contributions (Proposed Division)}
+The following division of responsibilities is proposed across Team Pika's members for final team review:
+\begin{itemize}
+  \item \textbf{Amira Mohamed Ibrahim:} Literature survey, related work synthesis, theoretical complexity modeling, and manuscript writing.
+  \item \textbf{Eman Abdalrahman Alhemidy:} Implementation of BlockQuicksort, Dual-Pivot Quicksort, and OpenMP parallel variants, plus unit testing.
+  \item \textbf{Shahd Alhindawy Azb:} Textbook baselines, 8-bit LSD Radix Sort, dataset engineering, and experimental benchmark execution.
+  \item \textbf{Hagar Mahmoud Ahmed:} Statistical hypothesis testing, ablation analysis, figure and table generation, and presentation design.
+\end{itemize}
+
+\section{AI Usage Statement}
+An AI coding and research assistant assisted Team Pika with scaffolding the C++20 benchmark suite, statistical analysis scripts, figure rendering, and manuscript formatting. All algorithmic executions, timing runs, operation counts, statistical tests, and reported numbers were produced directly by compiled C++20 binaries and analysis scripts executed on the local test machine without fabrication or manual adjustment.
+
+\end{document}
